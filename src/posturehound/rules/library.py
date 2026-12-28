@@ -1348,12 +1348,6 @@ def app_admin_any_app(g: Graph):
 # =========================================================================== #
 # Domain K, Key Vault management-plane & storage
 # =========================================================================== #
-@rule(id="AZ-KV-003", title="Key Vault management-plane access can expose secrets",
-      severity=Severity.HIGH, category=Category.KEYVAULT,
-      description="A principal holds Key Vault Contributor / Administrator over a vault. Management-plane control lets the holder change access policies or RBAC to grant itself data-plane access and read the secrets.",
-      remediation="Separate management-plane and data-plane roles; avoid Key Vault Contributor for principals that should not read secrets, and enable purge protection + RBAC.",
-      data_source=[NodeKind.KEY_VAULT],
-      frameworks={"MITRE ATT&CK": "T1552.001"})
 def _kv_mgmt_rows(g: Graph, *, narrow: bool):
     """KV Contributor/Administrator holders, bucketed by scope. `narrow` selects resource/RG
     scope (a specific vault); otherwise subscription/MG or unknown. Platform-managed identities
@@ -1367,6 +1361,12 @@ def _kv_mgmt_rows(g: Graph, *, narrow: bool):
     ]
 
 
+@rule(id="AZ-KV-003", title="Key Vault management-plane access can expose secrets",
+      severity=Severity.HIGH, category=Category.KEYVAULT,
+      description="A principal holds Key Vault Contributor / Administrator over a vault. Management-plane control lets the holder change access policies or RBAC to grant itself data-plane access and read the secrets.",
+      remediation="Separate management-plane and data-plane roles; avoid Key Vault Contributor for principals that should not read secrets, and enable purge protection + RBAC.",
+      data_source=[NodeKind.KEY_VAULT],
+      frameworks={"MITRE ATT&CK": "T1552.001"})
 def kv_management_access(g: Graph):
     # One entity per principal. Subscription/MG-scoped (or unknown) -> every vault under scope.
     return _ents_by_principal(g, _kv_mgmt_rows(g, narrow=False), list_key="assignments")

@@ -127,23 +127,5 @@ class TraceWriter:
                     pass
 
 
-class _Noop:
-    """A do-nothing tracer so callers can stay unconditional (`trace = trace or NOOP`)."""
-    id = ""
-    def section(self, *a, **k): pass
-    def line(self, *a, **k): pass
-    def kv(self, *a, **k): pass
-    def model(self, *a, **k): pass
-    def candidate(self, *a, **k): pass
-    def close(self, *a, **k): pass
-
-
-NOOP = _Noop()
-
-
-def resolve(trace) -> "TraceWriter | _Noop":
-    return trace if trace is not None else NOOP
-
-
 def trace_path(trace_id: str, ext: str = ".log") -> Path:
     return TRACE_DIR / f"{trace_id}{ext}"

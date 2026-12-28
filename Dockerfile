@@ -1,8 +1,4 @@
 # PostureHound — containerised read-only Azure identity posture scanner.
-#
-# Pinned to Python 3.12 (NOT 3.14) so the embedded Kùzu Cypher backend wheel
-# installs and the attack-graph Cypher engine is available in the container,
-# matching the production VM. The engine still falls back to networkx if absent.
 FROM python:3.12-slim
 
 # Native libraries WeasyPrint needs to render the shareable PDF report

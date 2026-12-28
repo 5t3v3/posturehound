@@ -13,23 +13,23 @@ The only trusted input is the **user-uploaded file via the web app / CLI**. Ever
 
 | Risk | Control |
 |------|---------|
-| SSRF / pivot via collection content | Tool never fetches URLs; no outbound calls from collection data |
+| SSRF / pivot via collection content | Collection content is never used to choose a URL. Outbound calls go only to Azure, Anthropic and Azure DevOps, when configured |
 | Path traversal / arbitrary file read | API accepts only multipart uploads; no server path is taken from the user; no endpoint reads arbitrary paths |
-| Data exfiltration to disk | Processing is in-memory; the API writes nothing to disk (test-asserted) |
-| Oversized upload / DoS | Streamed size cap (`PH_MAX_UPLOAD_MB`, default 50) → `413` |
+| Data at rest | Scans, raw collections and AI traces are stored **unencrypted** under `PH_DATA_DIR`; restrict access and use disk encryption |
+| Tenant data sent to the AI provider | Opt-in per scan; names and ids are replaced with tokens first (`PH_AI_PSEUDONYMISE`) |
+| Unauthorised access | Sign-in required on every data route, with per-route role permissions |
+| Oversized upload / DoS | Streamed size cap (`PH_MAX_UPLOAD_MB`, default 512) → `413` |
 | Malformed input → info leak | Clean `400` with a short message; no stack traces returned |
-| XSS in HTML report / UI | All values HTML-escaped; strict CSP with `script-src 'none'`; no external scripts/CDNs |
+| XSS in HTML report / UI | All values HTML-escaped; CSP allows only nonce-tagged and same-origin scripts; no external scripts/CDNs |
 | Clickjacking | `X-Frame-Options: DENY`, `frame-ancestors 'none'` |
 | MIME sniffing | `X-Content-Type-Options: nosniff` |
 | Cached sensitive output | `Cache-Control: no-store` |
 | API surface enumeration | OpenAPI schema and `/docs` disabled |
 | Cross-origin abuse | No wildcard CORS; same-origin by default |
 
-## Controls to add when state/auth is introduced (planned phases)
-- Authentication + RBAC on all endpoints; per-engagement isolation (task P2-003).
-- Encryption-at-rest for any persisted collection/graph; hard-delete on engagement removal (P2-026).
-- Audit logging of uploads, scans, queries, exports (P2-007).
-- If the optional AI layer is enabled, an explicit opt-in gate before any tenant data leaves the environment, plus a redaction option, and audit of agent tool calls (P3-004). Use a local model for sensitive customer collections.
+## Not implemented
+- Encryption at rest for stored collections and graphs.
+- Audit logging of uploads, scans, status changes and exports.
 
 ## Residual risk
-Until authentication and persistence are added, deploy the tool only in a trusted, access-controlled environment (e.g. an analyst workstation or an internal network segment). Do not expose the current build to untrusted networks.
+Anyone who can read `PH_DATA_DIR` can read the full privilege map. The service speaks plain HTTP and binds to localhost by default; do not expose it without a TLS-terminating proxy.

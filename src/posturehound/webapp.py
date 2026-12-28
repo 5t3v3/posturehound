@@ -2159,7 +2159,7 @@ async function viewCompliance(){
   app.innerHTML=`<h1>Compliance</h1>
     <p class="sub">${esc(sm.version||'CIS Azure Foundations Benchmark')} · the benchmark controls PostureHound assesses from read-only collection. Each control maps to one or more deterministic rules; expand a row to see the evidence behind its pass or fail.</p>
     <div class="cgrid">
-      <div class="ccard"><div class="cnum">${sm.controls_assessed||0}</div><div class="clbl">CIS v3.0.0 controls assessed<br><span class="muted small">across ${Object.keys(secs).length} sections</span></div></div>
+      <div class="ccard"><div class="cnum">${sm.controls_assessed||0}</div><div class="clbl">CIS v3.0.0 controls covered by rules<br><span class="muted small">across ${Object.keys(secs).length} sections</span></div></div>
       ${scoreCard}${countsCard}
     </div>
     ${Object.keys(secs).sort((a,b)=>(+a)-(+b)).map(s=>{

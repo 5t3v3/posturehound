@@ -161,9 +161,9 @@ def _to_dict(g, result, score, analytics, collection, attack_paths=None, attack_
     # and any file scan surface them deterministically, not only a live Azure pull.
     not_assessed = list(result.not_assessed)
     _added = False
+    # Run both even without config: the runners then report every rule as not assessed, so a rule
+    # that never ran can never read as a pass on the Compliance page.
     for _cfg, _runner in ((identity_config, "graph_rules"), (resource_config, "arg_rules")):
-        if _cfg is None:
-            continue
         if _runner == "graph_rules":
             from .graph_rules import run_graph_rules as _run
         else:

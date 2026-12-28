@@ -30,7 +30,6 @@ _SEVERITY_FIELD_TYPES = {"bug", "issue"}
 # Description; the same formatted HTML is mirrored there for Bug work items. (The Basic-process
 # "Issue" type has no Repro Steps field, so it is not included.)
 _REPRO_STEPS_TYPES = {"bug"}
-SEVERITIES = ("Critical", "High", "Medium", "Low", "Info")
 
 
 def _norm_severity(severity: str | None) -> str:

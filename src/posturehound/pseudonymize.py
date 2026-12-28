@@ -16,7 +16,6 @@ the message-send chokepoint can redact/restore without threading it through ever
 from __future__ import annotations
 
 import contextvars
-import re
 
 from .model import NodeKind
 

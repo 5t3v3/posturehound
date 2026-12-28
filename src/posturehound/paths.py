@@ -5,7 +5,7 @@ graph explorer all agree on three things that used to be re-defined (and drift) 
 call site:
 
   * what an *escalation edge* is (`ESCALATION_EDGES` / `escalation_adjacency`);
-  * what counts as a high-value *target* (`holds_tier0` vs `is_tier0_target`, `is_sink`);
+  * what counts as a high-value *target* (`is_tier0_target`, `is_sink`);
   * how a path is *traversed* (`shortest_path` BFS, `k_shortest_paths` Yen's algorithm,
     `blast_radius` reachability).
 
@@ -14,7 +14,7 @@ exist in the collection, so it is exact and reproducible. The scoring layer narr
 ranks these paths; it never invents them.
 
 Tier-0 vocabulary (the distinction the UI and the explorer must share):
-  * ``holds_tier0(n)``  - the node *is* a Tier-0 crown jewel (standing privilege: a Global
+  * Tier-0 *holder* - the node *is* a Tier-0 crown jewel (standing privilege: a Global
     Administrator, an Owner-at-root group, an SP with a Tier-0 role). It is the END of a
     path, the thing an attacker wants to become.
   * ``is_tier0_target(n)`` - the node is a worthwhile *objective* to route a path to: a
@@ -106,11 +106,6 @@ def is_tier0_critical(node) -> bool:
     return bool(node and "tier0_critical" in node.tags)
 
 
-def holds_tier0(node) -> bool:
-    """A principal that holds a Tier-0 role or broad Azure scope (Owner/UAA at sub/MG)."""
-    return bool(node and "holds_tier0" in node.tags)
-
-
 def holds_critical_tier0(node) -> bool:
     """A principal holding a critical Tier-0 role: already tenant-level, never an entry."""
     return bool(node and "holds_critical_tier0" in node.tags)
@@ -126,10 +121,6 @@ def is_attack_target(node) -> bool:
     target or a data/credential sink. A merely can-reach-tier0 principal is a stepping stone,
     not a terminal objective, so it is excluded here."""
     return is_tier0_target(node) or is_sink(node)
-
-
-# `is_path_objective` kept as an alias of the terminal-objective test for older call sites.
-is_path_objective = is_attack_target
 
 
 def is_entry_point(node) -> bool:
@@ -150,16 +141,6 @@ def escalation_adjacency(g: Graph) -> "dict[str, list[tuple[str, str]]]":
     for e in g.edges():
         if e.type in ESCALATION_EDGES and e.src != e.dst:
             adj.setdefault(e.src, []).append((e.dst, e.primitive or e.type.value))
-    return adj
-
-
-def typed_adjacency(g: Graph) -> "dict[str, list[tuple[str, str, EdgeType]]]":
-    """As `escalation_adjacency`, but each entry also carries the EdgeType, so a caller can
-    restrict a first hop to a particular capability (plane anchoring)."""
-    adj: dict[str, list[tuple[str, str, EdgeType]]] = {}
-    for e in g.edges():
-        if e.type in ESCALATION_EDGES and e.src != e.dst:
-            adj.setdefault(e.src, []).append((e.dst, e.primitive or e.type.value, e.type))
     return adj
 
 

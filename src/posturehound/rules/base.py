@@ -8,6 +8,7 @@ rather than as a pass.
 """
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass, field
 from typing import Callable
 
@@ -69,6 +70,8 @@ class Rule:
     # level under a nested "properties" dict), the rule is reported not_assessed.
     requires_props: list[str] = field(default_factory=list)
 
+
+_log = logging.getLogger("posturehound")
 
 REGISTRY: list[Rule] = []
 
@@ -142,6 +145,7 @@ def run_rules(g: Graph) -> AssessmentResult:
         try:
             entities = r.fn(g)
         except Exception as exc:
+            _log.exception("rule %s crashed and was skipped", r.id)
             not_assessed.append({
                 "rule_id": r.id, "title": r.title,
                 "reason": f"rule raised {type(exc).__name__}: {exc}",
