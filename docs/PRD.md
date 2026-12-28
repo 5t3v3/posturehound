@@ -111,9 +111,7 @@ findings counted but not penalizing the grade; methodology is recorded with the 
 
 An in-house attack graph built directly from PostureHound's normalized model.
 
-- **Backends:** networkx is the always-available source of truth and query engine; an
-  embedded **Kùzu (Cypher)** backend is used for the ad-hoc query box when its wheel is
-  available, with a transparent networkx fallback.
+- **Backend:** networkx is the query engine.
 - **Escalation derivation:** ownership, RBAC at scope, managed-identity theft, PIM
   eligibility, group membership, Key Vault/storage data-plane access, container push, etc.,
   are derived into typed abuse edges. **Tier-0** is a curated high-impact target set.
@@ -128,7 +126,6 @@ An in-house attack graph built directly from PostureHound's normalized model.
     panels with the findings that reference each node/edge.
   - Prebuilt preset queries (SPs→Tier-0, guests→Tier-0, disabled→Tier-0, dangerous app
     permissions, managed-identity abuse, Key Vault readers, storage-key access, etc.).
-  - **Ad-hoc Cypher** query box (read-only verbs enforced) when Kùzu is available.
 - **Per-finding path:** every finding carries its own max-impact path; "View in attack graph"
   plots that finding's actual entry→target path (a data-plane finding shows the path to its
   resource, an escalation finding the path to Tier-0).
@@ -222,7 +219,7 @@ any endpoint (only their presence is reported).
 
 Everything lives under `PH_DATA_DIR` (default `~/.posturehound`): `scans/` (finalized
 results + index), `raw_collections/` (immutable source, for re-assessment), `graphs/`
-(per-scan snapshot + Kùzu db), `ai_cache/` and `narrative_cache/` (reproducibility),
+(per-scan snapshot), `ai_cache/` and `narrative_cache/` (reproducibility),
 `scan_traces/`, `settings.json`, `auth.json` (0600), `custom_tier0.json`,
 `graph_saved_queries.json`. Findings are finalized/consolidated at a single read chokepoint so
 the interactive list and the report always match.

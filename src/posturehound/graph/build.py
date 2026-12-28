@@ -126,18 +126,11 @@ def persist_snapshot(scan_id: str, g) -> GraphSnapshot:
     """Build and cache a scan's graph from the already-derived in-memory graph, at scan time.
 
     Preferred over snapshot_for_scan (which rebuilds from raw): the scan pipeline already holds
-    the derived graph, so this avoids re-parsing + re-deriving on first view. Also builds the
-    Kùzu DB when available. Best-effort on Kùzu; the JSON snapshot always lands.
+    the derived graph, so this avoids re-parsing + re-deriving on first view.
     """
     from . import persist
     snap = build_snapshot(g, scan_id=scan_id)
     persist.write_snapshot(scan_id, snap)
-    try:
-        from . import kuzu_store
-        if kuzu_store.kuzu_available():
-            kuzu_store.graph_for_cypher(snap, scan_id, rebuild=True)
-    except Exception:
-        pass
     return snap
 
 

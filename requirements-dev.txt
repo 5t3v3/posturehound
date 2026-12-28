@@ -1,3 +1,2 @@
-# Test-only dependencies. setup.sh installs these so the verification step in
-# START-HERE.md ("Verify the install") works on a fresh clone.
+# Test-only dependencies.
 pytest>=8.0

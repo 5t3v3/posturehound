@@ -2,7 +2,7 @@
 
 A GraphSnapshot is the on-disk, backend-agnostic representation of one scan's attack
 graph: the same nodes and edges the deterministic engine builds in model.Graph, flattened
-to plain dicts so they can be persisted, loaded into Kùzu, or queried with networkx without
+to plain dicts so they can be persisted or queried with networkx without
 re-running a scan. Everything is emitted in a stable, sorted order so the same tenant always
 produces a byte-identical snapshot (matching PostureHound's determinism guarantee).
 """

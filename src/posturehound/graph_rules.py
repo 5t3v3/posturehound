@@ -194,11 +194,30 @@ def _user_consent_state(pol) -> "tuple[bool, list, str]":
     return False, assigned, "a custom user-consent policy is assigned, verify it is restrictive"
 
 
+_AUTHZ_POLICY_RULES = frozenset({"IDG-005", "IDG-006", "IDG-007", "IDG-008", "IDG-009"})
+
+
+def _not_collected(rule: dict) -> dict:
+    return {"rule_id": rule["id"], "title": rule["title"],
+            "reason": "the Microsoft Graph policy this rule reads was not collected",
+            "needs": ["Microsoft Graph: Policy.Read.All"]}
+
+
+def _was_assessable(rule_id: str, gr) -> bool:
+    """Whether the policies `rule_id` reads were collected."""
+    if rule_id in _AUTHZ_POLICY_RULES:
+        return bool(gr.collected.get("authorizationPolicy")) and gr.authorization_policy is not None
+    ca_ok, sd_ok = gr.collected.get("conditionalAccess"), gr.collected.get("securityDefaults")
+    if rule_id in ("IDG-001", "IDG-004"):   # security defaults alone can satisfy these
+        return bool(ca_ok and sd_ok) or gr.security_defaults_enabled is True
+    return bool(ca_ok)
+
+
 def run_graph_rules(gr) -> tuple[list[dict], list[dict]]:
     findings: list[dict] = []
     not_assessed: list[dict] = []
     if gr is None:
-        return findings, not_assessed
+        return findings, [_not_collected(r) for r in GRAPH_RULES_CATALOG]
 
     ca_ok = gr.collected.get("conditionalAccess")
     sd_ok = gr.collected.get("securityDefaults")
@@ -749,6 +768,9 @@ def run_graph_rules(gr) -> tuple[list[dict], list[dict]]:
                               "defaultUserRolePermissions.allowedToCreateTenants == true.",
                  "frameworks": {"CIS Azure": "1.x", "Best Practice": "Tenant governance"}}))
 
+    reported = {x["rule_id"] for x in findings} | {x["rule_id"] for x in not_assessed}
+    not_assessed.extend(_not_collected(r) for r in GRAPH_RULES_CATALOG
+                        if r["id"] not in reported and not _was_assessable(r["id"], gr))
     return findings, not_assessed
 
 

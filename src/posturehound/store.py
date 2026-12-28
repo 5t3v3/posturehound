@@ -856,8 +856,7 @@ def delete_scan(scan_id: str) -> dict:
     except OSError:
         pass
     delete_raw_blobs(scan_id)
-    # Drop the cached attack-graph snapshot (and its Kùzu DB, which lives under the same
-    # dir); otherwise each deleted scan orphans its snapshot dir on disk.
+    # Drop the cached attack-graph snapshot; otherwise each deleted scan orphans its snapshot dir on disk.
     try:
         from .graph.persist import delete_snapshot
         delete_snapshot(scan_id)

@@ -1,15 +1,10 @@
-"""PostureHound read-only web API.
+"""PostureHound web API (the tool holds a tenant's privilege map, so it is built defensively).
 
-Security posture of the app itself (the tool holds a tenant's privilege map):
-  * READ-ONLY: the only input is a user-uploaded AzureHound file processed in
-    memory. The API never reads server paths supplied by the user, never writes
-    to disk, never fetches URLs (no SSRF), and never executes collection content.
-  * Input validation: enforced max upload size; structure validated by the
-    ingest layer; malformed input yields a clean 400, not a stack trace.
-  * Security headers: strict CSP (no external origins), nosniff, frame-deny,
-    referrer policy, permissions policy.
-  * CORS: disabled by default (same-origin UI). Configure explicit origins via
-    env if a separate frontend is used, never wildcard with credentials.
+  * Read-only towards Azure. Scans and raw collections are persisted locally by `store`;
+    no server path is ever taken from the user and collection content is never executed.
+  * Input validation: enforced max upload size; malformed input yields a clean 400.
+  * Every route except the SPA shell, health and sign-in needs a session (see _PUBLIC_PATHS).
+  * Security headers: strict CSP, nosniff, frame-deny, referrer and permissions policy.
 """
 from __future__ import annotations
 
@@ -76,9 +71,9 @@ def _route_permission(method: str, path: str) -> "str | None":
     p = path
     if p.startswith("/api/users") or p.startswith("/api/roles"):
         return "users"
-    if p.startswith("/api/scans/") and "/graph" in p:
+    if p.startswith("/api/graph/") or (p.startswith("/api/scans/") and "/graph" in p):
         return "graph"
-    if p.startswith("/api/scans/") and (p.endswith("/trace") or p.endswith("/trace.jsonl")):
+    if p.startswith(("/api/scans/", "/api/jobs/")) and p.endswith(("/trace", "/trace.jsonl")):
         return "traces"
     if p == "/api/rules" or (p.startswith("/api/scans/") and p.endswith("/rules")):
         return "rules"
@@ -88,13 +83,18 @@ def _route_permission(method: str, path: str) -> "str | None":
         return "ado"
     if p.startswith("/api/scans/") and p.endswith("/simulate"):
         return "findings"
-    if method in ("POST", "PUT", "DELETE") and (p == "/api/settings" or p.startswith("/api/integrations/")):
+    if method != "GET" and p.startswith(("/api/settings", "/api/integrations/")):
         return "settings"
-    if method == "POST" and (p.startswith("/api/assess/") or p.startswith("/api/collect/")):
+    if p.startswith("/api/collect/") or (p.startswith("/api/scans/") and p.endswith("/collection")):
         return "scan"
+    if p.startswith("/api/scans/") and "/compare/" in p:
+        return "history"
     if p.startswith("/api/scans/") and (p.endswith("/report") or p.endswith("/report.pdf")
                                         or p.endswith("/export.csv") or p.endswith("/roadmap")):
         return "findings"
+    # Fail closed: a write route nobody mapped must not be open to read-only roles.
+    if method not in ("GET", "HEAD") and p.startswith("/api/") and not p.startswith("/api/auth/"):
+        return "scan"
     return None
 
 
@@ -508,6 +508,16 @@ def _cross_tenant_block(result: dict) -> "tuple[str, str] | None":
     return None if scan_t == sp_t else (scan_t, sp_t)
 
 
+def _merge_not_assessed(result: dict, prefix: str, live: list) -> None:
+    """Merge a live run's not-assessed list for one rule family (`prefix`). The engine already
+    listed what the uploaded data could not answer; a rule stays not assessed only when neither
+    source could answer it."""
+    live_ids = {x.get("rule_id") for x in live}
+    result["not_assessed"] = [x for x in result.get("not_assessed") or []
+                              if not (x.get("rule_id") or "").startswith(prefix)
+                              or x.get("rule_id") in live_ids]
+
+
 def _attach_arg(result: dict, *, on_progress=None) -> None:
     """Collect Azure Resource Graph (v2 Track B) and merge its findings.
 
@@ -546,7 +556,7 @@ def _attach_arg(result: dict, *, on_progress=None) -> None:
     _have = {f.get("rule_id") for f in result.get("findings", []) if (f.get("rule_id") or "").startswith("ARG-")}
     findings = [f for f in findings if f.get("rule_id") not in _have]
     result.setdefault("findings", []).extend(findings)
-    result.setdefault("not_assessed", []).extend(not_assessed)
+    _merge_not_assessed(result, "ARG-", not_assessed)
     cov["arg_status"] = (f"collected: {len(arg.subscription_ids)} subscription(s), "
                          f"{arg.total_rows()} resource row(s), {len(findings)} finding(s)"
                          + (f"; {len(arg.errors)} query error(s)" if arg.errors else ""))
@@ -596,7 +606,7 @@ def _attach_graph(result: dict, *, on_progress=None) -> None:
     _have = {f.get("rule_id") for f in result.get("findings", []) if (f.get("rule_id") or "").startswith("IDG-")}
     findings = [f for f in findings if f.get("rule_id") not in _have]
     result.setdefault("findings", []).extend(findings)
-    result.setdefault("not_assessed", []).extend(not_assessed)
+    _merge_not_assessed(result, "IDG-", not_assessed)
     if gr.ok:
         cov["graph_status"] = (f"collected: {len(gr.ca_policies)} CA policy(ies), "
                                f"{len(findings)} identity finding(s)"
@@ -809,7 +819,7 @@ def _run_scan_pipeline(job, blobs, names, *, use_ai, fresh_analysis, key, settin
     scan_id = store.save_scan(result, names)
     store.save_raw_blobs(scan_id, blobs)
     result["_scan_id"] = scan_id
-    # Persist the attack graph from the already-derived in-memory graph (builds JSON + Kùzu),
+    # Persist the attack graph from the already-derived in-memory graph (writes the JSON snapshot),
     # so the explorer opens instantly and never rebuilds from raw. Best-effort: a graph failure
     # must not fail the scan.
     try:
@@ -833,72 +843,6 @@ def _run_scan_pipeline(job, blobs, names, *, use_ai, fresh_analysis, key, settin
                f"- {len(result['findings'])} finding(s) total.")
 
     job.finish(scan_id=scan_id)
-
-
-@app.post("/api/assess/start")
-async def api_assess_start(files: list[UploadFile] | None = File(None),
-                           file: UploadFile | None = File(None),
-                           use_ai: bool = Form(False),
-                           fresh_analysis: bool = Form(False),
-                           anthropic_key: str | None = Form(None)):
-    """Start a scan as a background job with real, live progress logging (each
-    log line corresponds to an actual pipeline checkpoint - parsing, rule
-    evaluation, the Sonnet call, the Opus review, scoring, persistence - not a
-    client-side timer). Poll /api/jobs/{job_id} for the live log and result."""
-    blobs = await _collect(files, file)
-    names = [n for _, n in blobs]
-    settings = store.get_settings()
-    key = (anthropic_key or "").strip() or store.get_api_key()
-
-    def work(job):
-        job.append("Starting scan...")
-        _run_scan_pipeline(job, blobs, names, use_ai=use_ai,
-                           fresh_analysis=fresh_analysis, key=key, settings=settings)
-
-    job = jobs.run_in_background(work)
-    job.meta["files"] = names
-    job.meta["started_at"] = int(time.time())
-    return {"job_id": job.id}
-
-
-@app.post("/api/assess/start-live")
-async def api_assess_start_live(use_ai: bool = Form(False),
-                                fresh_analysis: bool = Form(False),
-                                anthropic_key: str | None = Form(None)):
-    """Start a scan that COLLECTS the tenant live from the read-only service
-    principal (no AzureHound upload). Collects the Entra directory graph via
-    Microsoft Graph, wraps it in AzureHound's format, and runs the identical
-    assessment pipeline. Requires the SP to hold Directory.Read.All."""
-    from . import azure_dir, azure_arg
-    if azure_arg.credentials_from_settings() is None:
-        raise HTTPException(status_code=400, detail=(
-            "No Azure service principal is configured. Add a Reader SP with "
-            "Directory.Read.All in Settings before running a live collection."))
-    settings = store.get_settings()
-    key = (anthropic_key or "").strip() or store.get_api_key()
-
-    def work(job):
-        job.append("Starting live collection from the service principal…")
-        collected = azure_dir.collect_live(on_progress=job.append)
-        if collected is None:
-            job.finish(error="No service principal configured for live collection.")
-            return
-        records, errors = collected
-        for e in errors:
-            job.append(f"[Live] Warning: {e}")
-        if not records:
-            job.finish(error="Live collection returned no data, check the SP has "
-                             "Directory.Read.All (admin-consented) and Reader on the tenant.")
-            return
-        blobs = [(azure_dir.to_collection_bytes(records), "live-collection.json")]
-        job.append(f"[Live] Collected {len(records)} record(s) (directory + Azure RBAC); assessing…")
-        _run_scan_pipeline(job, blobs, ["live-collection.json"], use_ai=use_ai,
-                           fresh_analysis=fresh_analysis, key=key, settings=settings)
-
-    job = jobs.run_in_background(work)
-    job.meta["files"] = ["live-directory.json"]
-    job.meta["started_at"] = int(time.time())
-    return {"job_id": job.id}
 
 
 # ── Collect → (optional Tier-0 selection) → assess ──────────────────────────────
@@ -1380,30 +1324,6 @@ def api_graph_blast_radius(scan_id: str, source: str, cap: int = 160):
     return JSONResponse(ag.to_elements(ag.blast_radius(source, cap=max(20, min(int(cap), 600)))))
 
 
-@app.get("/api/scans/{scan_id}/graph/blast-radius/summary")
-def api_graph_blast_summary(scan_id: str, source: str):
-    """Structured blast-radius SUMMARY (Workstream B): the single number the report and the
-    explorer share - reachable count, Tier-0 reached, tenant-takeover flag and counts by kind,
-    computed by paths.blast_radius on the derived model graph (not the viz subgraph), so every
-    surface agrees."""
-    blobs = store.get_raw_blobs(scan_id)
-    if not blobs:
-        raise HTTPException(status_code=404, detail="Scan raw collection not available.")
-    from . import ingest as _ing
-    from . import paths as _paths
-    from .derive import derive as _derive
-    from .normalize import build_graph as _build
-    g = _build(_ing.parse_many(blobs))
-    _derive(g)
-    br = _paths.blast_radius(g, source)
-    # Trim the potentially-large id lists; the UI needs the counts and the takeover flag.
-    br.pop("reachable", None)
-    scope = br.get("effective_scope")
-    if isinstance(scope, dict):
-        scope.pop("ids_by_kind", None)
-    return JSONResponse(br)
-
-
 @app.get("/api/scans/{scan_id}/graph/all-relations")
 def api_graph_all_relations(scan_id: str, source: str, cap: int = 300):
     """Every relationship reachable from `source` across ALL edge types (membership,
@@ -1435,30 +1355,6 @@ def api_graph_edge(scan_id: str, id: str):
                 break
     d["related_findings"] = related
     return JSONResponse(d)
-
-
-@app.post("/api/scans/{scan_id}/graph/cypher")
-def api_graph_cypher(scan_id: str, query: str = Form(...)):
-    """Run read-only Cypher against the scan's attack graph. Requires the Kùzu backend
-    (available where its wheel installs, e.g. the 3.12 server; absent on some interpreters)."""
-    if not store.get_scan(scan_id):
-        raise HTTPException(status_code=404, detail="Scan not found.")
-    from .graph import kuzu_store, snapshot_for_scan
-    if not kuzu_store.kuzu_available():
-        raise HTTPException(status_code=501,
-                            detail="The Cypher engine (Kùzu) is not installed on this server.")
-    if not kuzu_store.is_read_only_cypher(query):
-        raise HTTPException(status_code=400, detail="Only read-only Cypher is allowed.")
-    snap = snapshot_for_scan(scan_id)
-    if snap is None:
-        raise HTTPException(status_code=404, detail="No graph for this scan.")
-    kg = kuzu_store.graph_for_cypher(snap, scan_id)
-    try:
-        return JSONResponse(kg.run_cypher(query))
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(status_code=400, detail=f"Query error: {e}")
 
 
 @app.get("/api/scans/{scan_id}/graph/tier0")
@@ -1594,14 +1490,6 @@ async def api_ado_test():
         return JSONResponse(ado.test_connection(store.get_settings(), store.get_ado_pat() or ""))
     except ado.AdoError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
-
-
-@app.get("/api/scans/{scan_id}/workitems")
-async def api_ado_workitems(scan_id: str):
-    """finding_key → created ADO work item {id, url, ...} for this scan."""
-    if not store.get_scan(scan_id):
-        raise HTTPException(status_code=404, detail="Scan not found.")
-    return JSONResponse({"workitems": store.get_work_items(scan_id)})
 
 
 @app.post("/api/scans/{scan_id}/findings/{finding_key}/workitem")
@@ -1919,13 +1807,6 @@ def _with_statuses(result: dict, scan_id: str) -> dict:
     except Exception:
         _log.warning("scan-health refresh failed for scan %s", scan_id, exc_info=True)
     return result
-
-
-@app.get("/api/scans/{scan_id}/findings/status")
-async def api_get_statuses(scan_id: str):
-    if not store.get_scan(scan_id):
-        raise HTTPException(status_code=404, detail="Scan not found.")
-    return store.get_finding_statuses(scan_id)
 
 
 @app.post("/api/scans/{scan_id}/findings/{finding_key}/status")

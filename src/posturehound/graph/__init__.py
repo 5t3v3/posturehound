@@ -1,9 +1,7 @@
 """Native graph engine for PostureHound.
 
 An in-house attack graph built directly from PostureHound's own normalized model.
-networkx is the always-available source of truth and query backend; Kùzu (embedded,
-Cypher) is used as an optional accelerated/ad-hoc-query backend when its wheel is
-installed (see queries.py).
+networkx is the query backend (see queries.py).
 
 Public surface:
     build_snapshot(graph)        -> GraphSnapshot   (from an in-memory Graph)

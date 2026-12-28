@@ -1,13 +1,10 @@
 """Attack-graph queries over a GraphSnapshot (networkx backend).
 
-This is the always-available query workhorse for the interactive explorer. It answers the
+This is the query engine for the interactive explorer. It answers the
 fixed MVP questions - node search, 1-hop expansion, shortest attack paths to Tier-0, and a
 path between two nodes - and returns Cytoscape-ready elements. Path-finding runs over the
 DERIVED (escalation/abuse) edges only, since those are what make an attack path; expansion
 shows all relationships for context.
-
-Kùzu provides ad-hoc Cypher separately (see kuzu_store.py); these fixed queries stay on
-networkx so they work identically on every Python (including 3.14, where Kùzu has no wheel).
 """
 from __future__ import annotations
 
